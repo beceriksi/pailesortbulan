@@ -2,16 +2,17 @@ name: Crypto SR & Trend Scanner Bot
 on:
   schedule:
     - cron: '0 * * * *'
-    - cron: '5-59/5 * * * *'
   workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
 concurrency:
   group: crypto-scanner-state
   cancel-in-progress: false
 jobs:
-  run-scanner:
+  scan:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     env:
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -21,30 +22,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.10'
-      - run: pip install requests
-      - name: Position manager
-        run: python position_manager.py
-      - name: Save private position state
-        if: always()
+      - run: pip install requests pandas numpy pillow google-genai playwright
+      - run: playwright install --with-deps chromium
+      - run: python main.py
+      - name: Save log
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          if [ -f position_state.json ]; then
-            git add position_state.json
-            if ! git diff --cached --quiet; then git commit -m 'auto: position state [skip ci]'; git push; fi
-          fi
-      - name: Install scanner dependencies
-        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 * * * *'
-        run: |
-          pip install pandas numpy pillow google-genai playwright
-          playwright install --with-deps chromium
-      - name: Hourly scanner
-        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 * * * *'
-        run: python main.py
-      - name: Save scanner log
-        if: always() && (github.event_name == 'workflow_dispatch' || github.event.schedule == '0 * * * *')
-        run: |
-          if [ -f signals_log.csv ]; then
-            git add signals_log.csv
-            if ! git diff --cached --quiet; then git commit -m 'auto: update signals_log.csv [skip ci]'; git push; fi
-          fi
+          if [ -f signals_log.csv ]; then git add signals_log.csv; fi
+          if ! git diff --cached --quiet; then git commit -m 'auto: signals log'; git push; fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - uses: actions/deploy-pages@v4
