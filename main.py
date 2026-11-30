@@ -1,4 +1,5 @@
 import csv
+import json
 from datetime import datetime, timezone
 import os
 import time
@@ -510,15 +511,23 @@ def get_market_candidates():
     return candidates
 
 
+def publish_web(rows, btc, report):
+    os.makedirs("web", exist_ok=True)
+    with open("web/signals.json", "w", encoding="utf-8") as f:
+        json.dump({"updated": datetime.now(timezone.utc).isoformat(), "btc": btc, "signals": rows, "report": report}, f, ensure_ascii=False)
+
 def main():
     print(f"🚀 Gem Hunter Botu Başlatıldı: {datetime.now(timezone.utc).isoformat()} UTC")
     update_open_signals()
     btc_label, btc_score = get_btc_trend()
     candidates = get_market_candidates()
     if not candidates:
+        publish_web([], btc_label, "")
         print("📭 Bu tarama döngüsünde kriterlere uyan aday bulunamadı.")
         return
 
+    web_rows = []
+    report = ""
     signals_data = []
     raw_signals_msg = f"🔍 *PİYASA TARAMA SONUÇLARI*\n🌐 *BTC:* {btc_label}\n───────────────────────\n\n"
 
@@ -554,6 +563,7 @@ def main():
 
         coin_text += "\n"
         raw_signals_msg += coin_text
+        web_rows.append({"symbol": symbol, "price": float(coin["current_price"]), "text": coin_text})
 
         if shot_success:
             signals_data.append({
@@ -574,6 +584,8 @@ def main():
             send_telegram_photo(first_img, report)
         else:
             print("Gemini rapor üretemedi.")
+
+    publish_web(web_rows, btc_label, report or "")
 
     for item in signals_data:
         if os.path.exists(item['img_path']):
