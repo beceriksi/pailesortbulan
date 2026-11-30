@@ -1,48 +1,50 @@
 name: Crypto SR & Trend Scanner Bot
-
 on:
   schedule:
-    # Her 1 saatte bir otomatik çalışır
     - cron: '0 * * * *'
-  workflow_dispatch: # Manuel tetikleme
-
+    - cron: '5-59/5 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: crypto-scanner-state
+  cancel-in-progress: false
 jobs:
   run-scanner:
     runs-on: ubuntu-latest
-
-    # GitHub deponuza CSV'yi geri yazabilmesi için gerekli izinler:
     permissions:
       contents: write
-
+    env:
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
     steps:
-      - name: Code Checkout
-        uses: actions/checkout@v4
-
-      - name: Python Kurulumu
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.10'
-          cache: 'pip'
-
-      - name: Bağımlılıkların Yüklenmesi
+      - run: pip install requests
+      - name: Position manager
+        run: python position_manager.py
+      - name: Save private position state
+        if: always()
         run: |
-          python -m pip install --upgrade pip
-          pip install requests pandas numpy pillow google-genai playwright
-          playwright install chromium
-          playwright install-deps chromium
-
-      - name: Tarama ve Entegrasyon Botunu Çalıştır
-        env:
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          if [ -f position_state.json ]; then
+            git add position_state.json
+            if ! git diff --cached --quiet; then git commit -m 'auto: position state [skip ci]'; git push; fi
+          fi
+      - name: Install scanner dependencies
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 * * * *'
         run: |
-          python main.py
-
-      - name: Sinyal Log Dosyasını (CSV) Güncelle ve Depoya Commit Et
+          pip install pandas numpy pillow google-genai playwright
+          playwright install --with-deps chromium
+      - name: Hourly scanner
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 * * * *'
+        run: python main.py
+      - name: Save scanner log
+        if: always() && (github.event_name == 'workflow_dispatch' || github.event.schedule == '0 * * * *')
         run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add signals_log.csv || true
-          git commit -m "auto: update signals_log.csv [skip ci]" || true
-          git push || true
+          if [ -f signals_log.csv ]; then
+            git add signals_log.csv
+            if ! git diff --cached --quiet; then git commit -m 'auto: update signals_log.csv [skip ci]'; git push; fi
+          fi
