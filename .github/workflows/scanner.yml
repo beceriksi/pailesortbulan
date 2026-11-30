@@ -30,7 +30,11 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           if [ -f signals_log.csv ]; then git add signals_log.csv; fi
-          if ! git diff --cached --quiet; then git commit -m 'auto: signals log'; git push; fi
+          if ! git diff --cached --quiet; then
+            git commit -m 'auto: signals log'
+            git pull --rebase origin main
+            git push origin main
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web
