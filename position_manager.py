@@ -3,7 +3,7 @@ import os, json, math, time
 from pathlib import Path
 import requests
 
-TOKEN=os.environ['TELEGRAM_TOKEN']; CHAT=str(os.environ['TELEGRAM_CHAT_ID'])
+TOKEN=os.environ['TELEGRAM_TOKEN']; CHAT=str(os.environ['TELEGRAM_CHAT_ID']).strip()
 FILE=Path('position_state.json'); S=requests.Session()
 state=json.loads(FILE.read_text()) if FILE.exists() else {'offset':0,'settings':None,'positions':{}}
 
@@ -117,13 +117,22 @@ def command(t):
     return HELP
 
 def main():
+    print('Pozisyon yoneticisi basladi', flush=True)
+    info=tg('getWebhookInfo')
+    print('Webhook aktif:', bool(info.get('url')), flush=True)
+    if info.get('url'):
+        raise SystemExit('Webhook aktif; getUpdates kullanilamaz. Webhook otomatik silinmedi.')
+    chat=tg('getChat',chat_id=CHAT)
+    print('Ayarlanan sohbet tipi:',chat.get('type'),flush=True)
     updates=tg('getUpdates',offset=state['offset'],timeout=0,allowed_updates=['message'])
+    print('Alinan mesaj sayisi:',len(updates),flush=True)
     for u in updates:
         msg=u.get('message',{}); t=msg.get('text','')
+        print('Mesaj: sohbet tipi=',msg.get('chat',{}).get('type'),' ID eslesiyor=',str(msg.get('chat',{}).get('id'))==CHAT,' komut=',t.startswith('/'),flush=True)
         if str(msg.get('chat',{}).get('id'))==CHAT and msg.get('chat',{}).get('type')=='private' and t.startswith('/'):
             try: reply=command(t)
             except Exception: reply='Komut işlenemedi. Biçimi ve coin kaydını kontrol et.\n'+HELP
-            state['offset']=u['update_id']+1; save(); send(reply)
+            send(reply); state['offset']=u['update_id']+1; save(); print('Komut yaniti gonderildi',flush=True)
         else: state['offset']=u['update_id']+1; save()
     for s,p in state['positions'].items():
         try:
@@ -135,4 +144,9 @@ def main():
         except Exception:
             print('Position data unavailable:',s)
     save()
-if __name__=='__main__': main()
+if __name__=='__main__':
+    try:
+        main()
+    except requests.RequestException as e:
+        print('Baglanti/API hatasi:',type(e).__name__,'HTTP:',e.response.status_code if e.response is not None else 'yok',flush=True)
+        raise SystemExit(1) from None
