@@ -1,30 +1,41 @@
 name: Crypto SR & Trend Scanner Bot
+
 on:
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
+
 permissions:
   contents: write
   pages: write
   id-token: write
+
 concurrency:
   group: crypto-scanner-state
   cancel-in-progress: false
+
 jobs:
   scan:
     runs-on: ubuntu-latest
+
     env:
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.10'
+
       - run: pip install requests pandas numpy pillow google-genai playwright
+
       - run: playwright install --with-deps chromium
+
       - run: python main.py
+
       - name: Save log
         run: |
           git config user.name 'github-actions[bot]'
@@ -35,7 +46,23 @@ jobs:
             git pull --rebase origin main
             git push origin main
           fi
+
+      - name: Check website files
+        run: test -f web/index.html
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web
-      - uses: actions/deploy-pages@v4
+
+  deploy:
+    needs: scan
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v4
